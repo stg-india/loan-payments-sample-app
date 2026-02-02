@@ -3,7 +3,15 @@ from django.conf import settings
 import uuid
 
 
-class RelatedParty(models.Model):
+class DateTimeModel(models.Model): # Base model
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class RelatedParty(DateTimeModel):
     """Model representing a related party associated with a user"""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     first_name = models.CharField(max_length=150)
@@ -26,7 +34,7 @@ class RelatedParty(models.Model):
         return f"{self.first_name} {self.last_name}"
 
 
-class Loan(models.Model):
+class Loan(DateTimeModel):
     """Model representing a loan"""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     loan_number = models.CharField(max_length=50, unique=True)
@@ -108,6 +116,7 @@ class PaymentRequest(models.Model):
         on_delete=models.CASCADE,
         related_name='payment_requests'
     )
+    email_sent = models.BooleanField(default=False)
     
     class Meta:
         ordering = ['-created']
@@ -138,3 +147,32 @@ class PaymentHistory(models.Model):
     
     def __str__(self):
         return f"Payment {self.id} - {self.loan.loan_number}"
+
+
+class EmailOutbox(models.Model):
+    PAYMENT_CONFIRMATION = "payment_confirmation"
+
+    EMAIL_TYPE_CHOICES = [
+        (PAYMENT_CONFIRMATION, "Payment Confirmation"),
+    ]
+
+    email_type = models.CharField(max_length=64, choices=EMAIL_TYPE_CHOICES)
+    payment_request = models.ForeignKey("PaymentRequest", on_delete=models.CASCADE)
+    related_party = models.ForeignKey("RelatedParty", on_delete=models.CASCADE)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[
+            ("pending", "Pending"),
+            ("processing", "Processing"),
+            ("sent", "Sent"),
+            ("failed", "Failed"),
+        ],
+        default="pending",
+    )
+
+    retries = models.PositiveIntegerField(default=0)
+    last_error = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)

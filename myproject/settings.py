@@ -10,22 +10,33 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import environ
+import os
 from pathlib import Path
+
+import json
+
+env = environ.Env()
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+env.read_env(os.path.join(BASE_DIR, "config", "dev.env"))
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-bg84zsp^n-@-u)_dm413-+qkf!au@+mt5e-^fklpngya%&*h6r'
+SECRET_KEY = os.environ.get(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-bg84zsp^n-@-u)_dm413-+qkf!au@+mt5e-^fklpngya%&*h6r',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env("DEBUG")
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
 
 # Application definition
@@ -39,7 +50,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'users',
-    'servicing',
+    'servicing.apps.ServicingConfig',
+    'django_celery_results',
 ]
 
 MIDDLEWARE = [
@@ -50,6 +62,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'myproject.logging_middleware.RequestLogMiddleware',
 ]
 
 ROOT_URLCONF = 'myproject.urls'
@@ -119,6 +132,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/6.0/ref/settings/#default-auto-field
@@ -133,7 +147,7 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
 LOGOUT_REDIRECT_URL = 'login'
 
-# Django REST Framework
+# Django REST Framework Configuration
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.SessionAuthentication',
@@ -148,7 +162,101 @@ REST_FRAMEWORK = {
         'rest_framework.renderers.JSONRenderer',
         'rest_framework.renderers.BrowsableAPIRenderer',
     ],
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/hour',
+        'user': '1000/hour',
+    },
+    'EXCEPTION_HANDLER': 'servicing.exception_handler.custom_exception_handler',
 }
 
-# Webhook authentication token for external applications
-WEBHOOK_AUTH_TOKEN = 'your-secure-webhook-token-here'  # Change this to a secure value in production
+# Security Settings
+SECURE_SSL_REDIRECT = env('SECURE_SSL_REDIRECT')
+SESSION_COOKIE_SECURE = env('SESSION_COOKIE_SECURE')
+CSRF_COOKIE_SECURE = env('CSRF_COOKIE_SECURE')
+CSRF_COOKIE_HTTPONLY = env("CSRF_COOKIE_HTTPONLY")
+SESSION_COOKIE_HTTPONLY = env("SESSION_COOKIE_HTTPONLY")
+SECURE_BROWSER_XSS_FILTER = env("SECURE_BROWSER_XSS_FILTER")
+# SECURE_CONTENT_SECURITY_POLICY = {
+#     'default-src': ("'self'",),
+#     'script-src': ("'self'", "'unsafe-inline'"),
+#     'style-src': ("'self'", "'unsafe-inline'"),
+#     'img-src': ("'self'", 'data:', 'http:'),
+# }
+
+# Email Configuration
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend'
+)
+EMAIL_HOST = env('EMAIL_HOST')
+EMAIL_PORT = int(env('EMAIL_PORT'))
+EMAIL_USE_TLS = env('EMAIL_USE_TLS')
+EMAIL_HOST_USER = env('EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD')
+DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL')
+SUPPORT_EMAIL = env('SUPPORT_EMAIL')
+
+# Webhook Security Configuration
+WEBHOOK_SECRET_KEY = env('WEBHOOK_SECRET_KEY')
+
+if "logs" not in os.listdir(BASE_DIR):
+    os.mkdir(os.path.join(BASE_DIR, "logs"))
+LOG_DIR = os.path.join(BASE_DIR, "logs")
+
+SYNC_LOG_FILE_PATH = os.path.join(LOG_DIR, "sync_debug.log")
+ASYNC_FILE_PATH = os.path.join(LOG_DIR, "async_debug.log")
+
+
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+          'simple': {
+                'format': '%(asctime)s | %(levelname)s |%(pathname)s | %(funcName)s | %(lineno)d | %(message)s',
+                'datefmt': '%Y-%m-%d %H:%M:%S',
+            },
+    },
+    "handlers": {
+        "file": {
+            "level": "DEBUG",
+            "class": "logging.FileHandler",
+            "filename": SYNC_LOG_FILE_PATH,  # noqa
+            # 'when': 'm', # this specifies the interval
+            # 'interval': 1, # defaults to 1, only necessary for other values
+            # 'backupCount': 10, # how many backup file to keep, 10 days
+            "formatter": "simple",
+        },
+        "file1": {
+            "level": "DEBUG",
+            "class": "logging.FileHandler",
+            "filename": ASYNC_FILE_PATH,  # noqa
+            # 'when': 'm', # this specifies the interval
+            # 'interval': 1, # defaults to 1, only necessary for other values
+            # 'backupCount': 10, # how many backup file to keep, 10 days
+            "formatter": "simple",
+        },
+    },
+    "loggers": {
+        "sync_logger": {
+            "handlers": ["file"],
+            "level": "DEBUG",
+            "propagate": True,
+        },
+        "async_logger": {
+            "handlers": ["file1"],
+            "level": "DEBUG",
+            "propagate": True,
+        },
+    },
+}
+
+
+CELERY_BROKER_URL = env("CELERY_BROKER_URL")
+CELERY_ACCEPT_CONTENT = json.loads(env("CELERY_ACCEPT_CONTENT"))
+CELERY_TASK_SERIALIZER = env("CELERY_TASK_SERIALIZER")
+CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")
+CELERY_TIMEZONE = env("CELERY_TIMEZONE")
